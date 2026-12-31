@@ -13,17 +13,39 @@ import shutil
 import sys
 import tomllib
 import urllib.request
+from http.client import HTTPMessage
 from importlib.resources import files
 from pathlib import Path
+from typing import IO
 
 DEFAULT_CACHE_DIR = Path.home() / ".cache" / "vlm-toolkit" / "models"
 _URL_KEYS = ("model_url", "mmproj_url", "weights_url")
+_TIMEOUT_S = 60.0  # per socket operation, not for the whole download
 
 
 def _require_https(url: str) -> None:
     if not url.startswith("https://"):
         msg = f"refusing non-https URL: {url}"
         raise ValueError(msg)
+
+
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse any redirect hop that leaves HTTPS, before it is requested."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        _require_https(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_HttpsOnlyRedirect)
 
 
 def download(url: str, dest: Path) -> bool:
@@ -38,12 +60,15 @@ def download(url: str, dest: Path) -> bool:
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
     try:
-        with urllib.request.urlopen(url) as response:  # noqa: S310  (https checked)
+        with _OPENER.open(url, timeout=_TIMEOUT_S) as response:  # noqa: S310  # nosec B310
             _require_https(response.geturl())
             expected = response.headers.get("Content-Length")
+            if expected is None:
+                msg = f"no Content-Length, cannot verify the download: {url}"
+                raise OSError(msg)
             with part.open("wb") as out:
                 shutil.copyfileobj(response, out)
-        if expected is not None and part.stat().st_size != int(expected):
+        if part.stat().st_size != int(expected):
             msg = f"incomplete download: {url}"
             raise OSError(msg)
         part.replace(dest)
@@ -77,7 +102,11 @@ def main(argv: list[str] | None = None) -> int:
             if url is None:
                 continue
             dest = cache_dir / url.rsplit("/", 1)[-1]
-            state = "downloaded" if download(url, dest) else "already present"
+            try:
+                state = "downloaded" if download(url, dest) else "already present"
+            except (OSError, ValueError) as exc:  # URLError and timeouts are OSError
+                print(f"{key}: download of {url} failed: {exc}", file=sys.stderr)
+                return 1
             print(f"{key}: {dest} ({state})")
     return 0
 

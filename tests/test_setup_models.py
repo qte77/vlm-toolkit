@@ -1,12 +1,14 @@
 """Tests for vlm_toolkit.setup_models — registry-driven weight downloads.
 
-`urlopen` is replaced by a fake; no network or model file is touched.
+The URL opener is replaced by a fake; no network or model file is touched.
 """
 
 from __future__ import annotations
 
 import io
+import urllib.error
 import urllib.request
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -29,16 +31,17 @@ def fetched(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Serve `b"weights"` for every URL; return the list of URLs requested."""
     calls: list[str] = []
 
-    def _urlopen(url: str) -> _Response:
+    def _open(url: str, timeout: float) -> _Response:
+        assert timeout > 0
         calls.append(url)
         return _Response(b"weights", url)
 
-    monkeypatch.setattr(urllib.request, "urlopen", _urlopen)
+    monkeypatch.setattr(setup_models._OPENER, "open", _open)
     return calls
 
 
 def _serve(monkeypatch: pytest.MonkeyPatch, response: _Response) -> None:
-    monkeypatch.setattr(urllib.request, "urlopen", lambda _url: response)
+    monkeypatch.setattr(setup_models._OPENER, "open", lambda _url, timeout: response)
 
 
 def test_downloads_model_and_mmproj_of_one_entry(tmp_path: Path, fetched: list[str]) -> None:
@@ -94,3 +97,47 @@ def test_non_https_url_or_redirect_is_refused(
     with pytest.raises(ValueError, match="https"):
         setup_models.download(url, tmp_path / "m.gguf")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_non_https_url_is_refused_before_any_request(tmp_path: Path, fetched: list[str]) -> None:
+    with pytest.raises(ValueError, match="https"):
+        setup_models.download("http://example.invalid/m.gguf", tmp_path / "m.gguf")
+    assert fetched == []
+
+
+def test_redirect_hop_to_http_is_refused() -> None:
+    handler = next(
+        h
+        for h in setup_models._OPENER.handlers
+        if isinstance(h, urllib.request.HTTPRedirectHandler)
+    )
+    request = urllib.request.Request("https://example.invalid/m.gguf")
+    with pytest.raises(ValueError, match="https"):
+        handler.redirect_request(
+            request, io.BytesIO(), 302, "Found", Message(), "http://example.invalid/m.gguf"
+        )
+
+
+def test_response_without_content_length_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = "https://example.invalid/m.gguf"
+    response = _Response(b"x", url)
+    del response.headers["Content-Length"]
+    _serve(monkeypatch, response)
+    with pytest.raises(OSError, match="Content-Length"):
+        setup_models.download(url, tmp_path / "m.gguf")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_http_error_is_reported_with_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def _open(url: str, timeout: float) -> _Response:
+        raise urllib.error.HTTPError(url, 404, "Not Found", Message(), None)
+
+    monkeypatch.setattr(setup_models._OPENER, "open", _open)
+    assert setup_models.main(["yolo26n", "--cache-dir", str(tmp_path)]) == 1
+    err = capsys.readouterr().err
+    assert "404" in err
+    assert "yolo26n.pt" in err
