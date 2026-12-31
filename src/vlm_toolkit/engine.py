@@ -58,8 +58,7 @@ class LlamaCppVLMEngine:
     Within a single Python process after first call: 200-500 ms per
     describe().
 
-    Default handler is Moondream2. For other model families set
-    pass `handler_name` as one of:
+    Default handler is Moondream2. For other model families pass `handler_name` as one of:
       - "moondream" → MoondreamChatHandler  (default)
       - "qwen2.5vl" → Qwen25VLChatHandler
       - "llava15"/"llava16" → Llava15ChatHandler / Llava16ChatHandler
