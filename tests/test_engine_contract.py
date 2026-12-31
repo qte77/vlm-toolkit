@@ -126,7 +126,7 @@ class TestLlamaCppVLMEngineAvailable:
     def test_unavailable_when_model_path_empty(
         self, mock_llama_cpp: tuple[MagicMock, MagicMock, MagicMock]
     ) -> None:
-        engine = LlamaCppVLMEngine(model_path="", mmproj_path="/tmp/mm.gguf")
+        engine = LlamaCppVLMEngine(model_path="", mmproj_path="mm.gguf")
         assert engine.available() is False
 
     def test_unavailable_when_model_path_missing(
@@ -846,3 +846,41 @@ def test_error_messages_carry_no_cc_senses_instructions(
         resolve_vlm_engine(engine_name)
     message = str(exc_info.value)
     assert not [r for r in _CC_SENSES_RESIDUE if r in message], message
+
+
+class TestLlamaServerWithoutHttpx:
+    """Without httpx the engine can never talk to llama-server, so available()
+    must not start one (it would wait 30 s and leave the process running)."""
+
+    def test_no_spawn_when_httpx_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setitem(sys.modules, "httpx", None)
+        spawn_calls = {"n": 0}
+
+        def fake_ensure(*args: object, **kwargs: object) -> bool:
+            spawn_calls["n"] += 1
+            return True
+
+        from vlm_toolkit import server_manager
+
+        monkeypatch.setattr(server_manager, "ensure_running", fake_ensure)
+
+        engine = LlamaServerVLMEngine(
+            server_url="http://localhost:8080",
+            auto_spawn=True,
+            model_path="/m.gguf",
+            mmproj_path="/mm.gguf",
+        )
+        assert engine.available() is False
+        assert spawn_calls["n"] == 0
+
+
+def test_unreachable_message_names_url_and_both_remedies(mock_httpx: MagicMock) -> None:
+    bad = MagicMock()
+    bad.status_code = 503
+    mock_httpx.get.return_value = bad
+    with pytest.raises(RuntimeError) as exc_info:
+        resolve_vlm_engine("llamaserver", server_url="http://localhost:9999")
+    message = str(exc_info.value)
+    assert "llama-server unreachable at http://localhost:9999" in message
+    assert "llama-server -m model.gguf --mmproj mmproj.gguf" in message
+    assert "auto_spawn=True with model_path and mmproj_path (localhost only)" in message

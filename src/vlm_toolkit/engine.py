@@ -33,7 +33,7 @@ class VLMEngine(Protocol):
     def name(self) -> str: ...
 
 
-# Map config handler_name → llama_cpp.llama_chat_format class name.
+# Map handler_name → llama_cpp.llama_chat_format class name.
 # Kept at module level so helper functions can consult it without
 # accessing a "private" attribute on the engine class.
 _HANDLER_MAP: dict[str, str] = {
@@ -59,7 +59,7 @@ class LlamaCppVLMEngine:
     describe().
 
     Default handler is Moondream2. For other model families set
-    `handler_name` in config to one of:
+    pass `handler_name` as one of:
       - "moondream" → MoondreamChatHandler  (default)
       - "qwen2.5vl" → Qwen25VLChatHandler
       - "llava15"/"llava16" → Llava15ChatHandler / Llava16ChatHandler
@@ -223,7 +223,9 @@ class LlamaServerVLMEngine:
              when `httpx` is not installed, so missing-deps is handled
              implicitly.
           3. False if `auto_spawn` is False, or url is non-localhost, or
-             `model_path` / `mmproj_path` are unset.
+             `model_path` / `mmproj_path` are unset, or `httpx` is not
+             installed (a spawned server would be unreachable and left
+             running).
           4. Otherwise call `server_manager.ensure_running` (lazy
              spawn). May take up to 30 s while the model loads.
         """
@@ -236,6 +238,10 @@ class LlamaServerVLMEngine:
         if not server_manager.is_localhost(self.server_url):
             return False
         if not self.model_path or not self.mmproj_path:
+            return False
+        try:
+            import httpx  # type: ignore[import-not-found]  # noqa: F401
+        except ImportError:
             return False
         return server_manager.ensure_running(
             self.server_url,
