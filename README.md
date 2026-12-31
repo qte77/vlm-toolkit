@@ -8,6 +8,13 @@ Local GGUF VLM + small-object detector for headless robotics and CLI use.
 
 **Status:** Draft / pre-`v0.1.0`. Public API is not yet stable.
 
+## Development
+
+- `make setup` installs the dev and test extras (needs [`uv`](https://docs.astral.sh/uv/)).
+- `make validate` runs the format check, lint, type check and tests.
+- `make setup_models` downloads the weights in `src/vlm_toolkit/models.toml` to `~/.cache/vlm-toolkit/models` (several GB for all; select with `MODELS="moondream yolo26n"`, move with `MODELS_DIR=path`).
+- `make check_links` checks links with [`lychee`](https://github.com/lycheeverse/lychee).
+
 **Background:** used as the *perceive* step of a [self-driving-lab agent loop](https://qte77.github.io/open-self-driving-lab-agent-loop/).
 
 **Consumers (planned):**

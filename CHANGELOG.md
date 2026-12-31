@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.github/dependabot.yml`: monthly `github-actions` updates, grouped into
   `actions-security-updates` and `actions-version-updates` (major versions
   included).
+- `Makefile` with `setup`, `validate`, `setup_models` and `check_links` targets, and
+  `python -m vlm_toolkit.setup_models` to download the registry weights.
 
 ### Fixed
 
