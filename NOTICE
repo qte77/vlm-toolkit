@@ -6,3 +6,6 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 Portions of this software are derived from cc-senses-plugin
 (https://github.com/qte77/cc-senses-plugin), Copyright qte77,
 licensed under the Apache License, Version 2.0.
+
+src/vlm_toolkit/engine.py and tests/test_engine_contract.py are derived from
+src/cc_vlm/engine.py and tests/test_vlm_engine.py of that project.
